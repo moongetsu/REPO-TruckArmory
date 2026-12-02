@@ -64,6 +64,12 @@ public class Plugin : BaseUnityPlugin
         RemoveNearestKey = Config.Bind("Hotkeys", "RemoveNearestKey", KeyCode.F10, "Remove the nearest rack within 3.5m (auto-saves layout).");
         ReorganizeNowKey = Config.Bind("Hotkeys", "ReorganizeNowKey", KeyCode.F6, "Re-hang all loose truck items across all placed racks immediately.");
 
+        EnableMod.SettingChanged += (_, _) =>
+        {
+            if (!EnableMod.Value) ArmoryManager.Cleanup();
+            else ArmoryManager.OnLevelReady();
+        };
+
         _harmony = new Harmony(PluginGuid);
         _harmony.PatchAll();
 
@@ -161,7 +167,9 @@ internal class ArmoryManager : MonoBehaviour
     private readonly List<RackBay> _bays = new();
     private readonly Dictionary<PhysGrabObject, float> _recentlyReleased = new();
     private readonly List<GameObject> _devSpawnedItems = new();
+    private readonly HashSet<PhysGrabObject> _clientHiddenBatteries = new();
     private float _snapScanTimer;
+    private float _clientBatteryTimer;
 
     private static string LayoutFilePath => Path.Combine(Paths.ConfigPath, "truck_armory_layout.json");
 
@@ -188,6 +196,21 @@ internal class ArmoryManager : MonoBehaviour
     private void CleanupInternal()
     {
         StopAllCoroutines();
+        foreach (var slot in AllSlots())
+        {
+            foreach (var pgo in slot.Stack)
+            {
+                if (pgo != null)
+                {
+                    if (SemiFunc.IsMasterClientOrSingleplayer()) pgo.OverrideKinematic(0f);
+                    SetBatteryVisualVisible(pgo, true);
+                }
+            }
+        }
+        foreach (var pgo in _clientHiddenBatteries)
+            if (pgo != null) SetBatteryVisualVisible(pgo, true);
+        _clientHiddenBatteries.Clear();
+
         foreach (var bay in _bays)
         {
             if (bay.Go != null) Destroy(bay.Go);
@@ -402,7 +425,7 @@ internal class ArmoryManager : MonoBehaviour
 
     private void OrganizeTruckItems()
     {
-        if (_anchorTransform == null || _bays.Count == 0 || !SemiFunc.IsMasterClientOrSingleplayer()) return;
+        if (_anchorTransform == null || _bays.Count == 0 || !SemiFunc.IsMasterClientOrSingleplayer() || SemiFunc.RunIsShop()) return;
 
         int racked = 0;
         foreach (var attrs in FindObjectsOfType<ItemAttributes>())
@@ -458,6 +481,14 @@ internal class ArmoryManager : MonoBehaviour
             bvl.gameObject.SetActive(visible);
     }
 
+    private static Quaternion GetItemWorldRot(RackSlot slot, PhysGrabObject pgo)
+    {
+        var attrs = pgo.GetComponent<ItemAttributes>();
+        if (attrs != null && attrs.item != null && attrs.item.itemType == SemiFunc.itemType.melee)
+            return slot.BayTransform.rotation * Quaternion.Euler(0f, 0f, 90f);
+        return slot.GetSlotWorldRot();
+    }
+
     private void RackItemIntoSlot(PhysGrabObject pgo, string key, RackSlot slot, bool playSound)
     {
         if (slot.IsEmpty) slot.ItemKey = key;
@@ -465,19 +496,9 @@ internal class ArmoryManager : MonoBehaviour
         slot.Stack.Add(pgo);
 
         Vector3 wp = slot.GetSlotWorldPos(idx);
-        Quaternion wr = slot.GetSlotWorldRot();
-
-        // Melee weapons (swords, hammers, bats) have a vertical long axis in Unity -> rotate 90 deg on Z so they hang cleanly horizontal!
-        var attrs = pgo.GetComponent<ItemAttributes>();
-        if (attrs != null && attrs.item != null && attrs.item.itemType == SemiFunc.itemType.melee)
-        {
-            wr = slot.BayTransform.rotation * Quaternion.Euler(0f, 0f, 90f);
-        }
-
-        pgo.Teleport(wp, wr);
+        pgo.Teleport(wp, GetItemWorldRot(slot, pgo));
         pgo.OverrideKinematic(0.25f);
-        if (Plugin.HideBatteryWhileRacked.Value)
-            SetBatteryVisualVisible(pgo, false);
+        SetBatteryVisualVisible(pgo, !Plugin.HideBatteryWhileRacked.Value);
         if (playSound)
             MenuManager.instance?.soundTick?.Play(wp, 1f, 1f, 1f, 1f);
     }
@@ -504,7 +525,16 @@ internal class ArmoryManager : MonoBehaviour
         }
 
         if (!SemiFunc.IsMasterClientOrSingleplayer())
+        {
+            // Non-host client: hide/restore battery bars near rack slots
+            _clientBatteryTimer += Time.deltaTime;
+            if (_clientBatteryTimer >= 0.25f)
+            {
+                _clientBatteryTimer = 0f;
+                SyncClientBatteryVisuals(mainCam);
+            }
             return;
+        }
 
         if (_recentlyReleased.Count > 0)
         {
@@ -522,7 +552,11 @@ internal class ArmoryManager : MonoBehaviour
             for (int i = slot.Stack.Count - 1; i >= 0; i--)
             {
                 var pgo = slot.Stack[i];
-                if (pgo == null) { slot.Stack.RemoveAt(i); continue; }
+                if (pgo == null || !pgo.gameObject.activeInHierarchy)
+                {
+                    slot.Stack.RemoveAt(i);
+                    continue;
+                }
                 if (pgo.grabbed)
                 {
                     slot.Stack.RemoveAt(i);
@@ -533,14 +567,13 @@ internal class ArmoryManager : MonoBehaviour
                 else
                 {
                     pgo.OverrideKinematic(0.25f);
-                    if (Plugin.HideBatteryWhileRacked.Value)
-                        SetBatteryVisualVisible(pgo, false);
+                    SetBatteryVisualVisible(pgo, !Plugin.HideBatteryWhileRacked.Value);
                 }
             }
             if (slot.IsEmpty) slot.ItemKey = null;
         }
 
-        if (Plugin.EnableReturnToRack.Value && !SemiFunc.RunIsShop())
+        if (Plugin.EnableReturnToRack.Value && !SemiFunc.RunIsShop() && IsAnyPlayerNearTruck())
         {
             _snapScanTimer += Time.deltaTime;
             if (_snapScanTimer >= 0.25f)
@@ -548,6 +581,58 @@ internal class ArmoryManager : MonoBehaviour
                 _snapScanTimer = 0f;
                 TrySnapNearbyItems();
             }
+        }
+    }
+
+    private bool IsAnyPlayerNearTruck()
+    {
+        if (_anchorTransform == null) return false;
+        var players = GameDirector.instance?.PlayerList;
+        if (players == null || players.Count == 0) return true;
+        foreach (var p in players)
+            if (p != null && Vector3.Distance(p.transform.position, _anchorTransform.position) <= 12f)
+                return true;
+        return false;
+    }
+
+    private void SyncClientBatteryVisuals(Camera? mainCam)
+    {
+        if (_anchorTransform == null || !Plugin.HideBatteryWhileRacked.Value)
+        {
+            foreach (var pgo in _clientHiddenBatteries)
+                if (pgo != null) SetBatteryVisualVisible(pgo, true);
+            _clientHiddenBatteries.Clear();
+            return;
+        }
+        if (mainCam != null && Vector3.Distance(mainCam.transform.position, _anchorTransform.position) > 12f)
+            return;
+
+        var stillNear = new HashSet<PhysGrabObject>();
+        foreach (var attrs in FindObjectsOfType<ItemAttributes>())
+        {
+            if (attrs == null || ClassifyItem(attrs) == RackCategory.None) continue;
+            var pgo = attrs.GetComponent<PhysGrabObject>();
+            if (pgo == null || pgo.grabbed || !pgo.gameObject.activeInHierarchy) continue;
+
+            foreach (var slot in AllSlots())
+            {
+                if (Vector3.Distance(pgo.transform.position, slot.GetSlotWorldPos(0)) <= 0.38f)
+                {
+                    SetBatteryVisualVisible(pgo, false);
+                    stillNear.Add(pgo);
+                    _clientHiddenBatteries.Add(pgo);
+                    break;
+                }
+            }
+        }
+
+        var toRestore = new List<PhysGrabObject>();
+        foreach (var pgo in _clientHiddenBatteries)
+            if (pgo == null || !stillNear.Contains(pgo)) toRestore.Add(pgo!);
+        foreach (var pgo in toRestore)
+        {
+            if (pgo != null) SetBatteryVisualVisible(pgo, true);
+            _clientHiddenBatteries.Remove(pgo!);
         }
     }
 
@@ -626,7 +711,7 @@ internal class ArmoryManager : MonoBehaviour
         {
             for (int i = 0; i < slot.Stack.Count; i++)
                 if (slot.Stack[i] != null && !slot.Stack[i].grabbed)
-                    slot.Stack[i].Teleport(slot.GetSlotWorldPos(i), slot.GetSlotWorldRot());
+                    slot.Stack[i].Teleport(slot.GetSlotWorldPos(i), GetItemWorldRot(slot, slot.Stack[i]));
         }
     }
 
@@ -737,7 +822,11 @@ internal class ArmoryManager : MonoBehaviour
         {
             foreach (var slot in bay.Slots)
                 foreach (var pgo in slot.Stack)
-                    if (pgo != null) pgo.OverrideKinematic(0f);
+                    if (pgo != null)
+                    {
+                        pgo.OverrideKinematic(0f);
+                        SetBatteryVisualVisible(pgo, true);
+                    }
         }
 
         Vector3 pos = bay.Go.transform.position;
