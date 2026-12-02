@@ -22,6 +22,13 @@
 | :---: | :---: |
 | ![Dual-Wall Truck Corridor](https://raw.githubusercontent.com/moongetsu/REPO-TruckArmory/main/assets/screenshots/armory-corridor.jpg) | ![Empty Armory Corridor](https://raw.githubusercontent.com/moongetsu/REPO-TruckArmory/main/assets/screenshots/armory-empty.jpg) |
 
+<details>
+<summary>Blender 3D Model</summary>
+
+![Blender Pegboard Model](https://raw.githubusercontent.com/moongetsu/REPO-TruckArmory/main/assets/screenshots/blender-model.jpg)
+
+</details>
+
 ---
 
 ## ✨ Features
