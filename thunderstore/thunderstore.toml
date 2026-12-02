@@ -30,4 +30,4 @@ repository = "https://thunderstore.io"
 communities = ["repo"]
 
 [publish.categories]
-repo = ["mods", "client-side", "server-side", "ai-generated"]
+repo = ["mods", "clientside", "serverside", "ai-generated"]
