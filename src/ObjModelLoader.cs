@@ -36,7 +36,17 @@ internal static class ObjModelLoader
         var mf = created.GetComponent<MeshFilter>();
         var mr = created.GetComponent<MeshRenderer>();
         if (mf != null && mr != null && mf.sharedMesh != null)
+        {
+            mf.sharedMesh.hideFlags = HideFlags.DontUnloadUnusedAsset;
+            foreach (var m in mr.sharedMaterials)
+            {
+                if (m == null) continue;
+                m.hideFlags = HideFlags.DontUnloadUnusedAsset;
+                if (m.mainTexture != null)
+                    m.mainTexture.hideFlags = HideFlags.DontUnloadUnusedAsset;
+            }
             Cache[objSuffix] = (mf.sharedMesh, mr.sharedMaterials);
+        }
         return created;
     }
 
