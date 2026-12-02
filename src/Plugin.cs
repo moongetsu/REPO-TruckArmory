@@ -102,6 +102,13 @@ internal static class LifecyclePatches
     {
         ArmoryManager.Cleanup();
     }
+
+    [HarmonyPatch(typeof(TruckScreenText), nameof(TruckScreenText.OutroStart))]
+    [HarmonyPostfix]
+    private static void OnOutroStartPostfix()
+    {
+        ArmoryManager.ReleaseAllForOutro();
+    }
 }
 
 [Serializable]
@@ -192,6 +199,24 @@ internal class ArmoryManager : MonoBehaviour
 
     public static void OnLevelReady() => _instance?.SpawnLayoutAndOrganize();
     public static void Cleanup() => _instance?.CleanupInternal();
+    public static void ReleaseAllForOutro() => _instance?.ReleaseAllItemsInternal();
+
+    private void ReleaseAllItemsInternal()
+    {
+        foreach (var slot in AllSlots())
+        {
+            foreach (var pgo in slot.Stack)
+            {
+                if (pgo != null)
+                {
+                    if (SemiFunc.IsMasterClientOrSingleplayer()) pgo.OverrideKinematic(0f);
+                    SetBatteryVisualVisible(pgo, true);
+                }
+            }
+            slot.Stack.Clear();
+            slot.ItemKey = null;
+        }
+    }
 
     private void CleanupInternal()
     {
