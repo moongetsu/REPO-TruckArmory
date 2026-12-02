@@ -103,7 +103,7 @@ internal static class LifecyclePatches
         ArmoryManager.Cleanup();
     }
 
-    [HarmonyPatch(typeof(TruckScreenText), nameof(TruckScreenText.OutroStart))]
+    [HarmonyPatch(typeof(GameDirector), nameof(GameDirector.OutroStart))]
     [HarmonyPostfix]
     private static void OnOutroStartPostfix()
     {
@@ -256,7 +256,7 @@ internal class ArmoryManager : MonoBehaviour
             {
                 string json = File.ReadAllText(LayoutFilePath);
                 var loaded = JsonUtility.FromJson<RackLayoutFile>(json);
-                if (loaded != null && loaded.Racks != null && loaded.Racks.Count > 0)
+                if (loaded != null && loaded.Racks != null && json.Contains("\"Racks\""))
                     return loaded;
             }
         }
