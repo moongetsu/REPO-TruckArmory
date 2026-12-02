@@ -69,3 +69,13 @@ jobs:
           files: |
             artifacts/*.zip
             bin/Release/netstandard2.1/TruckArmory.dll
+
+      - name: Publish to Thunderstore
+        if: startsWith(github.ref, 'refs/tags/v') && env.THUNDERSTORE_TOKEN != ''
+        env:
+          THUNDERSTORE_TOKEN: ${{ secrets.THUNDERSTORE_TOKEN }}
+        shell: pwsh
+        run: |
+          dotnet tool install --global tcli
+          $zip = (Get-ChildItem artifacts/Moongetsu-TruckArmory-*.zip | Select-Object -First 1).FullName
+          tcli publish --config-path thunderstore/thunderstore.toml --file "$zip" --token "$env:THUNDERSTORE_TOKEN"

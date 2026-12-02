@@ -4,7 +4,7 @@ schemaVersion = "0.0.1"
 [package]
 namespace = "Moongetsu"
 name = "TruckArmory"
-versionNumber = "1.0.0"
+versionNumber = "1.0.1"
 description = "[BETA] Phasmophobia-style wall weapon and equipment racks inside the R.E.P.O. truck with auto-organizing, snap-to-hook return, and hidden battery bars."
 websiteUrl = "https://github.com/moongetsu/REPO-TruckArmory"
 containsNsfwContent = false
