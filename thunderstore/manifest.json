@@ -1,0 +1,9 @@
+{
+  "name": "TruckArmory",
+  "version_number": "1.0.0",
+  "website_url": "https://github.com/moongetsu/REPO-TruckArmory",
+  "description": "[BETA] Phasmophobia-style wall weapon and equipment racks inside the R.E.P.O. truck with auto-organizing, snap-to-hook return, and hidden battery bars.",
+  "dependencies": [
+    "BepInEx-BepInExPack-5.4.2100"
+  ]
+}

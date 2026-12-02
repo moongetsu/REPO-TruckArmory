@@ -1,0 +1,8 @@
+bin/
+obj/
+tmp/
+artifacts/
+.vs/
+*.user
+*.blend1
+*.suo
